@@ -1,0 +1,182 @@
+Total cells: 180
+
+[0] markdown: # ⚡ Stage 3 - Machine Learning Project: Electricity Price Explanation ⚙️📉  **LANOTTE-MORO Alix, CHAN
+[1] code: import pandas as pd import numpy as np import seaborn as sns import matplotlib.pyplot as plt from sk
+[2] markdown: ## I Data Importation and first preview
+[3] code: X_df =pd.read_csv('X_train_NHkHMNU.csv', delimiter= ',') y_df =pd.read_csv('y_train_ZAN5mwg.csv', de
+[4] markdown: ### Pourcentage of missing values by columns
+[5] code: nb_missing = df.isna().sum() rate_missing = nb_missing / df.ID.nunique() fig, ax = plt.subplots(figs
+[6] markdown: We notice that there are a certain number of missing values, particularly for DE_NET_IMPORT and DE_N
+[7] markdown: We chose to fill the missing values in each column with the respective column mean. Since the datase
+[8] code: #List of Columns with missing values columns_to_fill = [     "DE_FR_EXCHANGE", "FR_DE_EXCHANGE", "DE
+[9] markdown: ### Plot of the distribution of each columns of the data
+[10] code: features = [feature for feature in df.columns if feature != "COUNTRY"]  nb_col = 6 nb_row = - (-len(
+[11] code: #Distribution data points by country print("Nb of data points by country:") print(df.COUNTRY.value_c
+[12] markdown: We aim to predict prices for France and Germany. To better understand the factors influencing price 
+[13] code: #Divide the data by country df_de = df[df['COUNTRY'] == 'DE'] df_de = df_de.drop(columns=['COUNTRY']
+[14] markdown: ### Plot of the distribution of each column by country
+[15] code: nb_col = 6 nb_row = - (-len(features)//6) fig, ax = plt.subplots(nb_row, nb_col, figsize=(14,14))  f
+[16] markdown: We observe that the **distributions of various features** are generally similar between **France** a
+[17] markdown: ### Analysis of Data Availability 
+[18] code: F = df.DAY_ID.value_counts().sort_index() F = F.reindex(range(F.index.max())) F = F.fillna(0) F = F.
+[19] markdown: The distribution of days based on data availability (53% of days with data for both countries, 30% w
+[20] code: plt.figure(figsize=(8, 6)) sns.boxplot(x="COUNTRY", y="TARGET", data=df) plt.title("Distribution of 
+[21] markdown: Examining the distribution of the target variable for both countries reveals that the median is simi
+[22] markdown: ### Pearson's Correlation Matrix
+[23] code: plt.figure(figsize=(16, 10)) df_cleaned = df_general.drop(columns=['ID', 'DAY_ID','COUNTRY']) pearso
+[24] markdown: ### Spearman's Correlation Matrix
+[25] code: plt.figure(figsize=(16, 10)) df_cleaned = df.drop(columns=['ID', 'DAY_ID','COUNTRY']) spearman_corr 
+[26] markdown: By examining the **correlation matrices**, it is noticeable that the **Spearman** matrix shows stron
+[27] markdown: ### Energy Production Distribution by Country
+[28] code: energy_sources = ['DE_COAL', 'FR_COAL', 'DE_GAS', 'FR_GAS', 'DE_NUCLEAR', 'FR_NUCLEAR', 'DE_WINDPOW'
+[29] markdown: These charts demonstrate that while certain energy sources, such as **wind power**, appear to be sim
+[30] markdown: ### Spearman's Correlation Matrix for Data Related to France  
+[31] code: df_fr_cleaned=df_fr.drop(['ID','DAY_ID'],axis=1) corr_matrix = df_fr_cleaned.corr() plt.figure(figsi
+[32] markdown: ### Spearman Correlation Matrix for Data Related to Germany 
+[33] code: df_de_cleaned=df_de.drop(['ID','DAY_ID'],axis=1) corr_matrix = df_de_cleaned.corr() plt.figure(figsi
+[34] markdown: ## II Model Evaluation
+[35] markdown: ### Spearman's Correlation in Our Project  In this project, we aim to explain daily variations in el
+[36] markdown: ### K-Fold Cross-Validation and Model Evaluation  We use **k-fold cross-validation** to assess model
+[37] code: from sklearn.model_selection import KFold  def kfoldCrossValidation(df, M, k):     X = df.drop(colum
+[38] markdown: ## III Aggregation Model Function
+[39] markdown: Since we have separate models for each country, a function is required to aggregate the predictions 
+[40] markdown: ### 1. Split the dataset by Country
+[41] markdown: The function split_dataset_by_country, which takes the original dataset as a parameter, enables spli
+[42] code: def split_dataset_by_country(df):     df_fr = df[df['COUNTRY'] == 'FR']     df_de = df[df['COUNTRY']
+[43] markdown: ### 2. Drop irrelevent Columns
+[44] markdown: We decided, for each country (and thus for each model), to focus on the columns specifically related
+[45] code: def drop_irrelevant_columns(df, country):     if country == 'FR':         columns_to_drop = ['COUNTR
+[46] markdown: ### 3. Fill Missing Values & Drop Extreme Oultiers
+[47] markdown: Each dataset contains a certain number of missing values (as previously noted), and given the relati
+[48] code: def fill_missing_values(df):     return df.fillna(0)
+[49] markdown: __To correctly predict non-outlier values in financial data, it is essential to remove extreme outli
+[50] code: def drop_extreme_outliers(df,threshold=5):     for column in df.select_dtypes(include=['number']).co
+[51] markdown: ### 4. Merging the results
+[52] markdown: Although we trained models and made predictions separately for France and Germany, the final model t
+[53] code: from sklearn.metrics import r2_score from sklearn.metrics import mean_squared_error  def combine_res
+[54] markdown: ### 5. Final Function
+[55] markdown: Finally, we implement our global function, which sequentially utilizes the previously defined functi
+[56] markdown: The parameters "FeatureEngineering" and "DropIrrelevantColumns" will be applied later, and we will p
+[57] code: def Final_model(df, model_fr, model_de,FeatureEngineering=None, DropIrrelevantColumns=True):      # 
+[58] markdown: ## IV First Model Using Linear Regression
+[59] markdown: ### Model only with country separation
+[60] markdown: Building on our prior efforts, it’s now straightforward to test and evaluate different models.
+[61] markdown: Training of a model using simple LinearRegression
+[62] code: result_basic = Final_model(df, LinearRegression(), LinearRegression(), DropIrrelevantColumns=False) 
+[63] markdown: We observe that our Spearman correlation, R², and MSE scores are relatively low. However, it's cruci
+[64] markdown: Display the results by country:
+[65] code: print("Results for France:") print(result_basic[0],"\n") print("Mean results for France:") result_ba
+[66] code: print("Results for Germany:") print(result_basic[1],"\n") print("Mean results for Germany:") result_
+[67] markdown: As observed previously, it comes as no surprise that the German model outperforms the French one. Th
+[68] markdown: ### Model with separation and deleting of useless column for each country
+[69] markdown: Next, we explore whether the model's performance improves when features specific to France are remov
+[70] code: result = Final_model(df,LinearRegression(), LinearRegression(), DropIrrelevantColumns=True) print("R
+[71] markdown: We observe a slightly improved score after applying this approach, so we will retain it for the rema
+[72] markdown: Results for each Country
+[73] code: print("Results for France:") print(result[0],"\n") print("Mean results for France:") result[0].mean(
+[74] code: print("Results for Germany:") print(result[1],"\n") print("Mean results for Germany:") result[1].mea
+[75] markdown: ## V Feature engineering
+[76] markdown: We want to add more columns to create more precise models so we will do some feature engineering   W
+[77] code: # Function to add energy source ratios and effects def add_energy(df):     energy_sources = ['GAS', 
+[78] markdown: The following function calculates the correlation matrix and selects features that are either highly
+[79] code: def select_features_based_on_correlation(df, target_column, multicollinear_threshold, correlation_th
+[80] markdown: Here, we filter the dataset for France (COUNTRY == 'FR'), remove certain columns, and keep some of t
+[81] markdown: ### Final function that will be used for the feature engineering
+[82] code: def FeatureEngineering(df_fr, df_de, df_fr_test=None, df_de_test=None):     # Retain columns in the 
+[83] markdown: ## VI Model Using LinearRegression and Feature Engineering
+[84] markdown: #### Linear Regression
+[85] code: result = Final_model(df,LinearRegression(), LinearRegression(),FeatureEngineering, DropIrrelevantCol
+[86] markdown: __The Speaman Correlation improved a lot with the Feature Engineering from 0,275 to 0,295 so we will
+[87] code: result[0].mean()
+[88] code: result[1].mean()
+[89] markdown: ## VII Testing other models
+[90] markdown: __The goal is now to test various machine learning models, whether covered in class or not, to refin
+[91] markdown: ### GridSearchCV function
+[92] markdown: **Purpose of this function**: It performs hyperparameter tuning using `GridSearchCV` on financial da
+[93] code: from sklearn.model_selection import GridSearchCV, train_test_split from sklearn.metrics import mean_
+[94] markdown: __We are now going to test each model with different hyperparameters and rely on gridsearch to selec
+[95] markdown: ### 1. Random Forest
+[96] markdown: Let's experiment with the **RandomForestRegressor**, which is highly effective for capturing non-lin
+[97] code: from sklearn.ensemble import RandomForestRegressor  param_grid = {     'n_estimators': [50,100,200],
+[98] markdown: __The best hyperparameters are not the same for each model: the model appears to perform better with
+[99] code: rf_fr = RandomForestRegressor(max_depth= 10, min_samples_leaf= 4, min_samples_split= 10, n_estimator
+[100] markdown: ### 2. Polynomial Regression
+[101] markdown: Polynomial regression allows for modeling non-linear relationships by introducing polynomial terms t
+[102] code: from sklearn.preprocessing import PolynomialFeatures from sklearn.pipeline import Pipeline  pipeline
+[103] markdown: __After testing with different polynomial degrees, a degree of 1 appears to be the most effective, w
+[104] code: model_fr = Pipeline([     ('poly_features', PolynomialFeatures(degree=grid1_params['poly_features__d
+[105] markdown: ### 3. Gradient Boosting
+[106] markdown: Gradient boosting is a powerful ensemble learning method that builds strong predictive models by com
+[107] code: from sklearn.ensemble import GradientBoostingRegressor  param_grid = {     'n_estimators': [50,200],
+[108] markdown: __The hyperparameters for both France and Germany suggest that the model favors a lower learning rat
+[109] code: model_fr = GradientBoostingRegressor(     learning_rate=0.01,     max_depth=3,     n_estimators=50, 
+[110] markdown: ### 4. XG Boost
+[111] markdown: XGBoost is an optimized version of gradient boosting, designed to be faster and more efficient. It f
+[112] code: from xgboost import XGBRegressor  param_grid = {         'max_depth': [3, 6, 10],          'reg_alph
+[113] markdown: __In both cases, the maximum depth is limited, suggesting a controlled complexity and a focus on pre
+[114] code: model_fr = XGBRegressor(     max_depth=3,     reg_alpha=0.3,     n_estimators=100,     learning_rate
+[115] code: Final_model(df,model_fr,LinearRegression(),FeatureEngineering)
+[116] markdown: ### 5. LightGBM
+[117] markdown: LightGBM is a highly efficient and scalable gradient boosting framework that is designed to handle l
+[118] code: import lightgbm as lgb  param_grid = {         'num_leaves': [15, 31, 50],         'learning_rate': 
+[119] markdown: __Both results are very similar. The choice of 15 leaves suggests that the model is using a relative
+[120] code: model_fr = lgb.LGBMRegressor(bagging_fraction= 0.6, bagging_freq= 7, feature_fraction= 0.6, learning
+[121] markdown: ### 6. KNN Regressor
+[122] markdown: KNN is a simple, intuitive and doesn’t require a lot of training time, as it stores the training dat
+[123] code: from sklearn.neighbors import KNeighborsRegressor  param_grid = {     'n_neighbors': [3,5,7],  # Num
+[124] markdown: __Both models prefer a relatively high number of neighbors. While the model tries to reduce variance
+[125] markdown: ### 7. SVR
+[126] markdown: __SVR is effective particularly when the data is non-linearly separable. It uses kernel functions to
+[127] code: from sklearn.svm import SVR  param_grid = {'C': [0.1, 1, 10],  # Params for regularisation     'epsi
+[128] markdown: __The hyperparameters are tailored to each dataset. For France, the choice of C, epsilon, and a line
+[129] code: model_fr = SVR(C= 0.1, epsilon= 0.2, kernel= 'linear')  model_de = SVR(C= 1, epsilon= 0.2, kernel= '
+[130] markdown: __The SVR model outperforms others (expect the LinearRegression) on the German dataset, making it a 
+[131] code: model_fr = lgb.LGBMRegressor(bagging_fraction= 0.6, bagging_freq= 7, feature_fraction= 0.6, learning
+[132] code: rf_fr = RandomForestRegressor(max_depth= 10, min_samples_leaf= 4, min_samples_split= 10, n_estimator
+[133] markdown: __This is the best perfomance yet that uses random forest on the french and also SVR on the german d
+[134] markdown: ### 8. ADABOOST
+[135] markdown: __Now that we indentify the best model on what we test we can boost the models that performs the bes
+[136] markdown: #### 8.1. Adaboost with LinearRegression as base model
+[137] code: from sklearn.ensemble import AdaBoostRegressor  base_model = LinearRegression() adaboost_regressor =
+[138] markdown: __the hyperparameters reflect a careful balance between stability and performance. In France, learni
+[139] code: adaboost_fr = AdaBoostRegressor(estimator=LinearRegression(),learning_rate=0.01,loss='linear',n_esti
+[140] markdown: __The Adaboost method didn't improve the score of our linear regression__
+[141] markdown: #### 8.2. Adaboost with LGB
+[142] code: model_fr = lgb.LGBMRegressor(bagging_fraction= 0.6, bagging_freq= 5, feature_fraction= 0.6, learning
+[143] markdown: __We want to improve what works well with the french dataset. For AdaBoost, the hyperparameters are 
+[144] code: adaboost_lgb_fr = AdaBoostRegressor(estimator=model_fr,learning_rate=0.01,loss='linear',n_estimators
+[145] code: Final_model(df,adaboost_lgb_fr ,LinearRegression(),FeatureEngineering)
+[146] markdown: #### 8.3. Adaboost with RF
+[147] code: model_fr = RandomForestRegressor(max_depth= 10, min_samples_leaf= 4, min_samples_split= 10, n_estima
+[148] markdown: __This Adaboost also focus on the French dataset with almost the same approach but the main change i
+[149] code: adaboost_rf_fr = AdaBoostRegressor(estimator=model_fr,learning_rate=0.01,loss='square',n_estimators=
+[150] markdown: __We can see a higher score if we combined this model with the SVR that performs well on the german 
+[151] markdown: #### 8.4 Adaboost with SVR
+[152] code: model_de = SVR(C= 1, epsilon= 0.2, kernel= 'rbf') adaboost_svr = AdaBoostRegressor(estimator=model_d
+[153] markdown: __For the Adaboost here we focus on the german dataset to improve the hyperparameters are the same t
+[154] code: adaboost_svr_de = AdaBoostRegressor(estimator=model_de,learning_rate=0.01,loss='square',n_estimators
+[155] markdown: ## VIII Output for Challenge submission
+[156] markdown: Since our project is part of a challenge, we need to apply our model to a X_test dataset and submit 
+[157] code: def output_for_submission(df, X_test_df,model_fr,model_de, feature_engineering = False):          # 
+[158] code: model_de = SVR(C= 1, epsilon= 0.2, kernel= 'rbf')  output = output_for_submission(df, X_test_df, ada
+[159] markdown: ## X Using of Neural network for our problem
+[160] markdown: ### Neural Network Implementation 🤖  In this stage of the project, we will focus on the **implementa
+[161] markdown: ## XI Contruction of the neural network
+[162] markdown: Importing the required libraries
+[163] code: import os import pandas as pd import numpy as np  from sklearn.model_selection import train_test_spl
+[164] markdown: If we were to separate our dataset by country, each subset would contain around 700 rows, which is i
+[165] markdown: We import the data to enable restarting the notebook from this point.
+[166] code: X_df = pd.read_csv("X_train_NHkHMNU.csv") y_df = pd.read_csv("y_train_ZAN5mwg.csv") x_test = pd.read
+[167] markdown: Since we don't split the data between country, we have to do the feature engineering
+[168] code: df_NN = fill_missing_values(df) df_NN = drop_extreme_outliers(df_NN) df_NN['COUNTRY'] = df_NN['COUNT
+[169] markdown: ## Explanation of the FeedForward Neural Network Architecture  We define a simple feedforward neural
+[170] code: class FeedForwardNN(nn.Module):     def __init__(self, input_dim, hidden_dim, output_dim):         s
+[171] markdown: The `spearman_corr` function computes the **Spearman rank correlation** between the true labels and 
+[172] code: # Fonction pour calculer la corrélation de Spearman def spearman_corr(labels, predictions):     # Dé
+[173] markdown: In this section, we define the necessary hyperparameters and perform **k-fold cross-validation** to 
+[174] code: # Define hyperparameters input_dim = X_nn.shape[1] hidden_dim = 64 output_dim = 1  # Number of outpu
+[175] markdown: Next, we compute the MSE of the model. The conclusions regarding the results will be provided in the
+[176] code: # Convert the test set to PyTorch tensor X_test_tensor = torch.tensor(x_test_final.values, dtype=tor
+[177] markdown: ### Conclusion of our results  **We see that the spearman is much lower than our previous model usin
+[178] markdown: ## XII Final Conclusion
+[179] markdown: Through this project, we gained significant experience in feature engineering, exploring various mac

@@ -1,0 +1,459 @@
+=== CELL [0] markdown ===
+# ⚡ Stage 3 - Machine Learning Project: Electricity Price Explanation ⚙️📉
+
+**LANOTTE-MORO Alix, CHANDECLERC Antoine, GILLES Julien, FLEURY Nathan**  
+**December 6, 2024**
+
+### Stage 1 and Stage 2 has already covered parts I to VIII. . The main work of this third stage will be addressed from part IX onwards
+
+## Project Overview
+
+This project focuses on analyzing daily variations in electricity futures prices within the European market, specifically for France and Germany. Given the complex interplay of meteorological, energy production, and geopolitical factors impacting price fluctuations, the objective is to build a model that explains these movements rather than predicting exact prices. Leveraging Spearman correlation as the primary evaluation metric, we will employ a range of models—from linear regression benchmarks to advanced machine learning approaches (e.g., Random Forests, XGBoost, and RNNs)—to capture both linear and non-linear influences on price variations. This model aims to support energy producers, traders, and policymakers by providing insights to optimize trading strategies, manage risks, and strengthen the resilience of the European energy grid.
+
+=== CELL [1] code ===
+import pandas as pd
+import numpy as np
+import seaborn as sns
+import matplotlib.pyplot as plt
+from sklearn.linear_model import LinearRegression
+
+from sklearn.preprocessing import StandardScaler
+
+from scipy.stats import spearmanr
+
+import warnings 
+warnings.filterwarnings("ignore")
+
+=== CELL [36] markdown ===
+### K-Fold Cross-Validation and Model Evaluation
+
+We use **k-fold cross-validation** to assess model performance on multiple data splits. The procedure involves:
+
+1. **Data Preparation**: Features (`X`) and target (`y`) are separated from the dataset.
+2. **K-Fold Cross-Validation**: Data is split into `k` folds, with each fold used for testing once.
+3. **Standardization**: Features are scaled to have zero mean and unit variance using **StandardScaler**.
+4. **Model Training**: The model is trained on the training data and predictions are made on the test set.
+5. **Evaluation Metrics**: We calculate **Spearman's correlation**, **R²**, **MAE**, and **MSE** to assess model accuracy.
+6. **Result Aggregation**: Metrics from each fold are collected in a DataFrame and returned.
+
+This method provides a robust evaluation of the model’s performance across different subsets of data.
+
+
+=== CELL [37] code ===
+from sklearn.model_selection import KFold
+
+def kfoldCrossValidation(df, M, k):
+    X = df.drop(columns=['ID', 'TARGET'], errors='ignore')
+    y = df['TARGET']
+
+    kfold = KFold(n_splits=k, shuffle=True, random_state=42)
+    result = pd.DataFrame(columns=['Spearman', 'R2', 'MAE', 'MSE'])
+  
+    X = np.array(X)
+    y = np.array(y)
+  
+    # Cross-validation loop
+    for train_index, test_index in kfold.split(X):
+        X_train, X_test = X[train_index], X[test_index]     
+        y_train, y_test = y[train_index], y[test_index]
+
+        # Convert arrays back to DataFrames
+        X_train = pd.DataFrame(X_train, columns=df.drop(columns=['ID', 'TARGET'], errors='ignore').columns)
+        X_test = pd.DataFrame(X_test, columns=df.drop(columns=['ID', 'TARGET'], errors='ignore').columns)
+        
+        # Appliquer la suppression des outliers uniquement sur X_train
+        data_train = X_train.copy()
+        data_train['TARGET'] = y_train  # Ajouter y_train pour synchronisation
+        data_train = drop_extreme_outliers(data_train)  # Supprimer les outliers
+        X_train = data_train.drop(columns=['TARGET'])
+        y_train = data_train['TARGET']
+
+        # Gestion des valeurs manquantes
+        X_train = X_train.fillna(X_train.mean())
+        X_test = X_test.fillna(X_train.mean())
+
+        # Data Standardization
+        scaler = StandardScaler()
+        X_train = scaler.fit_transform(X_train)
+        X_test = scaler.transform(X_test)
+
+        # Training and prediction   
+        M.fit(X_train, y_train)
+        y_pred_test = M.predict(X_test)
+    
+        # Metrics calculation
+        result_temp = pd.DataFrame([{
+            'Spearman': spearmanr(y_test, y_pred_test).correlation, 
+            'R2': M.score(X_test, y_test), 
+            'MAE': np.mean(np.abs(y_test - y_pred_test)), 
+            'MSE': np.mean((y_test - y_pred_test) ** 2)
+        }])
+    
+        if not result_temp.isna().all().all():  
+            result = pd.concat([result, result_temp], ignore_index=True)
+    
+    return result, y_test, y_pred_test
+
+=== CELL [57] code ===
+def Final_model(df, model_fr, model_de,FeatureEngineering=None, DropIrrelevantColumns=True):
+
+    # Step 1 : datasets splitting
+    df_fr, df_de = split_dataset_by_country(df)
+
+    if FeatureEngineering is None:
+        if DropIrrelevantColumns: 
+            df_fr = drop_irrelevant_columns(df_fr, 'FR')
+            df_de = drop_irrelevant_columns(df_de, 'DE')
+        else:
+            df_fr = df_fr.drop(columns=['COUNTRY'])
+            df_de = df_de.drop(columns=['COUNTRY'])
+
+    else:
+        df_fr = df_fr.drop(columns=['COUNTRY'])
+        df_de = df_de.drop(columns=['COUNTRY'])
+        df_fr, df_de = FeatureEngineering(df_fr,df_de)
+    
+
+    result_fr, y_test_fr, y_pred_fr = kfoldCrossValidation(df_fr, model_fr, 6)
+    result_de, y_test_de, y_pred_de = kfoldCrossValidation(df_de, model_de, 6)
+
+    # Step 2 : Combining the results and evaluating
+    combined_r2, combined_mse, combined_mae, combined_spearman = combine_results(y_test_fr, y_pred_fr, y_test_de, y_pred_de)
+    result_global = pd.DataFrame([{
+        'R2': combined_r2,
+        'MSE': combined_mse,
+        'MAE': combined_mae,
+        'Spearman': combined_spearman
+    }])
+
+    return result_fr, result_de, result_global
+
+=== CELL [58] markdown ===
+## IV First Model Using Linear Regression
+
+=== CELL [59] markdown ===
+### Model only with country separation
+
+=== CELL [60] markdown ===
+Building on our prior efforts, it’s now straightforward to test and evaluate different models.
+
+=== CELL [61] markdown ===
+Training of a model using simple LinearRegression
+
+=== CELL [62] code ===
+result_basic = Final_model(df, LinearRegression(), LinearRegression(), DropIrrelevantColumns=False)
+result_basic[2]
+
+=== CELL [63] markdown ===
+We observe that our Spearman correlation, R², and MSE scores are relatively low. However, it's crucial to consider the context. In financial markets, price movements are influenced by thousands of factors with complex, non-linear relationships, making it nearly impossible to develop a model that fully explains electricity prices today. For reference, the best model from the ENS QRT challenge addressing this problem achieved a Spearman correlation of 0.6. Our objective is to enhance these evaluation metrics as much as possible. __Here we can see that the result improved from 0,21 to 0,26 for the Spearman score with the previous stage, this is because we correctly handled extreme outliers__
+
+=== CELL [82] code ===
+def FeatureEngineering(df_fr, df_de, df_fr_test=None, df_de_test=None):
+    # Retain columns in the main dataset based on correlation with TARGET
+    col_fr_best = select_features_based_on_correlation(df_fr, 'TARGET', 0.93, 0.02)
+
+    # Select columns that do not start with 'DE' (avoid mixing German data)
+    df_no_de = df_fr[df_fr.columns[~df_fr.columns.str.startswith('DE')]]
+    col_fr = [col for col in df_no_de.columns if col in col_fr_best]
+    df_fr.fillna(df_fr.mean(), inplace=True)
+    df_fr_test.fillna(df_fr_test.mean(), inplace=True) if df_fr_test is not None else None
+
+    # Retain columns in the German dataset based on correlation with TARGET
+    col_de_best = select_features_based_on_correlation(df_de, 'TARGET', 0.93, 0.03)
+
+    # Select columns that do not start with 'FR' (avoid mixing French data)
+    df_no_fr = df_de[df_de.columns[~df_de.columns.str.startswith('FR')]]
+    col_de = [col for col in df_no_fr.columns if col in col_de_best]
+    df_de.fillna(df_de.mean(), inplace=True)
+    df_de_test.fillna(df_de_test.mean(), inplace=True) if df_de_test is not None else None
+
+    original_fr = df_fr[col_fr]
+    original_de = df_de[col_de]
+
+    # Apply feature engineering
+    df_fr = add_energy(df_fr)
+    df_de = add_energy(df_de)
+
+    if df_fr_test is not None:
+        original_fr_test = df_fr_test[col_fr]
+        df_fr_test = add_columns(df_fr_test)
+
+    if df_de_test is not None:
+        original_de_test = df_de_test[col_de]
+        df_de_test = add_columns(df_de_test)
+
+    # Select the best columns based on correlation
+    # Features of fr are less correlated with target so in order to have only the best features we will have a different threshold
+    best_features_fr = select_features_based_on_correlation(df_fr, 'TARGET', 0.93, 0.15)
+    best_features_de = select_features_based_on_correlation(df_de, 'TARGET', 0.93, 0.2)
+
+    # Concatenate and remove duplicate columns
+    df_fr = pd.concat([original_fr, df_fr[best_features_fr + ['TARGET']]], axis=1)
+    df_fr = df_fr.loc[:, ~df_fr.columns.duplicated()]  # Remove duplicate columns
+
+    df_de = pd.concat([original_de, df_de[best_features_de + ['TARGET']]], axis=1)
+    df_de = df_de.loc[:, ~df_de.columns.duplicated()]  # Remove duplicate columns
+
+    if df_fr_test is not None:
+        df_fr_test = pd.concat([original_fr_test, df_fr_test[best_features_fr]], axis=1)
+        df_fr_test = df_fr_test.loc[:, ~df_fr_test.columns.duplicated()]  # Remove duplicate columns
+
+    if df_de_test is not None:
+        df_de_test = pd.concat([original_de_test, df_de_test[best_features_de]], axis=1)
+        df_de_test = df_de_test.loc[:, ~df_de_test.columns.duplicated()]  # Remove duplicate columns
+
+    if df_fr_test is not None and df_de_test is not None:
+        return df_fr, df_de, df_fr_test, df_de_test
+    else:
+        return df_fr, df_de
+
+=== CELL [83] markdown ===
+## VI Model Using LinearRegression and Feature Engineering
+
+=== CELL [93] code ===
+from sklearn.model_selection import GridSearchCV, train_test_split
+from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+from scipy.stats import spearmanr
+from sklearn.metrics import make_scorer
+import pandas as pd
+
+def get_best_grid_parameters(data,model,parametre, FeatureEngineering=None, DropIrrelevantColumns=True):
+
+    # Step 1 : datasets splitting
+    df_fr, df_de = split_dataset_by_country(data)
+
+    #Step 2 : we apply FeatureEnginnering or not
+    if FeatureEngineering is None:
+        if DropIrrelevantColumns: 
+            df_fr = drop_irrelevant_columns(df_fr, 'FR')
+            df_de = drop_irrelevant_columns(df_de, 'DE')
+        else:
+            df_fr = df_fr.drop(columns=['COUNTRY'])
+            df_de = df_de.drop(columns=['COUNTRY'])
+
+    else:
+        df_fr = df_fr.drop(columns=['COUNTRY'])
+        df_de = df_de.drop(columns=['COUNTRY'])
+        df_fr, df_de = FeatureEngineering(df_fr,df_de)
+
+    # Step 3 : Missing values replacement
+    df_fr = df_fr.fillna(0)
+    df_de = df_de.fillna(0)
+
+    #Step 4 : initialisation of grid search
+    grid1= GridSearchCV(estimator=model, param_grid=parametre, cv=5, n_jobs=1, scoring='neg_mean_absolute_error')
+    grid2= GridSearchCV(estimator=model, param_grid=parametre, cv=5, n_jobs=1, scoring='neg_mean_absolute_error')
+    
+    X_fr=df_fr.drop('TARGET', axis=1)
+    X_de=df_de.drop('TARGET', axis=1)
+    y_fr=df_fr['TARGET']
+    y_de=df_de['TARGET']
+    
+    X_train_fr, X_test_fr, y_train_fr, y_test_fr = train_test_split(X_fr, y_fr, test_size=0.2, random_state=42)
+    X_train_de, X_test_de, y_train_de, y_test_de = train_test_split(X_de, y_de, test_size=0.2, random_state=42)
+
+    #Step 5 : We drop extreme outliers
+    data_train_fr = X_train_fr.copy()
+    data_train_fr['TARGET'] = y_train_fr
+    data_train_fr = drop_extreme_outliers(data_train_fr)
+    
+    X_train_fr = data_train_fr.drop(columns=['TARGET'])
+    y_train_fr = data_train_fr['TARGET']
+    
+    data_train_de = X_train_de.copy()
+    data_train_de['TARGET'] = y_train_de
+    data_train_de = drop_extreme_outliers(data_train_de)
+    
+    X_train_de = data_train_de.drop(columns=['TARGET'])
+    y_train_de = data_train_de['TARGET']
+
+    #Step 6 : fitting grid searchs
+    grid1.fit(X_train_fr,y_train_fr)
+    grid2.fit(X_train_de,y_train_de)
+
+    #Step 7 : We compute metrics for France and Germany
+    y_pred_fr = grid1.predict(X_test_fr)
+    r2_fr = r2_score(y_test_fr, y_pred_fr)
+    mae_fr = mean_absolute_error(y_test_fr, y_pred_fr)
+    mse_fr = mean_squared_error(y_test_fr, y_pred_fr)
+    spearman_fr, _ = spearmanr(y_test_fr, y_pred_fr)
+
+    y_pred_de = grid2.predict(X_test_de)
+    r2_de = r2_score(y_test_de, y_pred_de)
+    mae_de = mean_absolute_error(y_test_de, y_pred_de)
+    mse_de = mean_squared_error(y_test_de, y_pred_de)
+    spearman_de, _ = spearmanr(y_test_de, y_pred_de)
+
+    # We print the metrics fo both models
+    print("Metrics for France:")
+    print(f"R2: {r2_fr}")
+    print(f"MAE: {mae_fr}")
+    print(f"MSE: {mse_fr}")
+    print(f"Spearman: {spearman_fr}")
+    print()
+
+    print("Metrics for Germany:")
+    print(f"R2: {r2_de}")
+    print(f"MAE: {mae_de}")
+    print(f"MSE: {mse_de}")
+    print(f"Spearman: {spearman_de}")
+    print("France Best Parameters : ",grid1.best_params_)
+    print("Germany Best Parameters : ", grid2.best_params_)
+    
+
+    #We return the best parameters
+    return grid1.best_params_, grid2.best_params_
+    
+
+=== CELL [96] markdown ===
+Let's experiment with the **RandomForestRegressor**, which is highly effective for capturing non-linear relationships. To maximize its potential, we use **GridSearchCV**, a technique that systematically tests multiple combinations of hyperparameters for the Random Forest and selects the best configuration for our model.
+
+Moving forward, we plan to improve the model’s performance by fine-tuning the **RandomForestRegressor** and optimizing feature engineering specifically tailored to this model. These enhancements are expected to further reinforce its advantage over Linear Regression, particularly in terms of Spearman Correlation, by fully leveraging its ability to capture non-linear relationships between variables and the target. Additionally, we intend to investigate more advanced and sophisticated models to drive further gains in predictive accuracy and overall performance.
+
+=== CELL [97] code ===
+from sklearn.ensemble import RandomForestRegressor
+
+param_grid = {
+    'n_estimators': [50,100,200],
+    'max_depth': [10,15],
+    'min_samples_split': [2,5,10],
+    'min_samples_leaf': [2,4],
+}
+rf = RandomForestRegressor(random_state=42)
+
+grid1_params,grid2_params  = get_best_grid_parameters(df, rf, param_grid, FeatureEngineering,DropIrrelevantColumns=True)
+
+=== CELL [98] markdown ===
+__The best hyperparameters are not the same for each model: the model appears to perform better with a smaller tree depth (which helps prevent overfitting in our dataset with limited dimensions). It also benefits from a larger number of trees for Germany but not for France : while this increases computation time, it makes the estimates more robust. The high value for min_samples_split for France suggests a model that prefers moderate complexity. Finally, requiring at least 4 samples in each leaf provides regularization.__
+
+The **RandomForestRegressor** demonstrates a markedly higher Spearman Correlation score compared to **Linear Regression**, highlighting but only on  the french dataset its enhanced ability to capture relationships within the data. Additionally, it achieves a notable improvement in the **R² score** (0.012 versus a negative one), further underscoring its effectiveness. These metrics indicate that the RandomForestRegressor is better equipped to capture underlying patterns, particularly non-linear relationships. The model’s higher R² reflect its superior capacity to explain variance in the data and deliver more accurate predictions. This performance emphasizes the advantages of employing a non-linear model like Random Forest, showcasing its robustness in predictive power and generalization.
+
+=== CELL [99] code ===
+rf_fr = RandomForestRegressor(max_depth= 10, min_samples_leaf= 4, min_samples_split= 10, n_estimators= 50)
+Final_model(df,rf_fr,LinearRegression(),FeatureEngineering)
+
+=== CELL [125] markdown ===
+### 7. SVR
+
+=== CELL [126] markdown ===
+__SVR is effective particularly when the data is non-linearly separable. It uses kernel functions to map data to higher-dimensional spaces, enabling the modeling of complex relationships. SVR is robust to overfitting, especially in high-dimensional spaces, and works well even with small datasets.__
+\
+\
+However SVR is sensitive to the choice of kernel, regularization parameter, and other hyperparameters, which makes it prone to suboptimal performance __if not carefully tuned__. It is also computationally expensive, especially for large datasets, and may struggle with very noisy data or outliers.
+
+=== CELL [127] code ===
+from sklearn.svm import SVR
+
+param_grid = {'C': [0.1, 1, 10],  # Params for regularisation
+    'epsilon': [0.2, 0.4],  # Epsilon for the lost function
+    'kernel': ['linear', 'poly', 'rbf', 'sigmoid'],  # Types of kernel
+              }
+
+svr = SVR()
+
+grid1_params,grid2_params = get_best_grid_parameters(df,svr, param_grid, FeatureEngineering)
+
+=== CELL [128] markdown ===
+__The hyperparameters are tailored to each dataset. For France, the choice of C, epsilon, and a linear kernel ensures simplicity and robustness, avoiding overfitting while handling linear relationships. For Germany,the value of C, epsilon, and an RBF kernel provide the flexibility needed to capture non-linear patterns while maintaining a balance between error tolerance and model complexity. These configurations align well with the datasets' characteristics, optimizing performance.__
+
+=== CELL [129] code ===
+model_fr = SVR(C= 0.1, epsilon= 0.2, kernel= 'linear')
+
+model_de = SVR(C= 1, epsilon= 0.2, kernel= 'rbf')
+
+Final_model(df,model_fr,model_de,FeatureEngineering)
+
+=== CELL [130] markdown ===
+__The SVR model outperforms others (expect the LinearRegression) on the German dataset, making it a strong candidate. Combined with a model that excels on the French dataset, it could further enhance overall performance metrics than can outperform the simple LinearRegression.__
+
+=== CELL [131] code ===
+model_fr = lgb.LGBMRegressor(bagging_fraction= 0.6, bagging_freq= 7, feature_fraction= 0.6, learning_rate= 0.05,num_leaves= 15)
+
+Final_model(df,model_fr,model_de,FeatureEngineering)
+
+=== CELL [132] code ===
+rf_fr = RandomForestRegressor(max_depth= 10, min_samples_leaf= 4, min_samples_split= 10, n_estimators= 50)
+
+Final_model(df,rf_fr,model_de,FeatureEngineering)
+
+=== CELL [133] markdown ===
+__This is the best perfomance yet that uses random forest on the french and also SVR on the german dataset. For the moment we will keep this two models__
+
+=== CELL [154] code ===
+adaboost_svr_de = AdaBoostRegressor(estimator=model_de,learning_rate=0.01,loss='square',n_estimators=20)
+Final_model(df,adaboost_rf_fr ,adaboost_svr_de,FeatureEngineering)
+
+=== CELL [155] markdown ===
+## VIII Output for Challenge submission
+
+=== CELL [158] code ===
+model_de = SVR(C= 1, epsilon= 0.2, kernel= 'rbf')
+
+output = output_for_submission(df, X_test_df, adaboost_rf_fr,model_de,True)
+output.to_csv('submission.csv_bis', index=False)
+
+=== CELL [159] markdown ===
+## X Using of Neural network for our problem
+
+=== CELL [160] markdown ===
+### Neural Network Implementation 🤖
+
+In this stage of the project, we will focus on the **implementation of the neural network** tailored to predicting electricity prices. Drawing from our previous research, including the insights gained from the works of **Ravshan Zulunov** and **Hailing Yu**, we will apply our theoretical understanding to construct a practical solution.
+
+Our plan is to build a neural network model using popular Python libraries such as **TensorFlow** or **PyTorch**. We will experiment with different network architectures, adjusting parameters like the number of layers, number of neurons per layer, activation functions, and learning rate. The goal is to create a flexible, high-performing model that can effectively capture the complexities of electricity price trends.
+
+### Training the Model 🏋️‍♂️
+
+Once the network architecture is set, we will begin training the model on our dataset. We will use **cross-validation** to ensure the model generalizes well to unseen data and avoid overfitting. During the training process, we will monitor key metrics such as **loss function** and **accuracy** to track the model’s progress and make adjustments as necessary.
+
+We will also explore techniques such as **early stopping** to prevent overfitting and ensure that our model converges to the best solution without unnecessary computation.
+
+### Next Steps 🚀
+
+The next step will involve refining the model, optimizing hyperparameters, and integrating additional data sources to improve its accuracy and robustness. We will also start considering how to deploy the trained model in a real-world setting, where it can continuously learn and adapt to new data.
+
+### Research Papers and References 📚
+
+To guide our implementation, we’ve drawn on the following research papers:
+
+1. **Building and predicting a neural network in Python** by Ravshan Zulunov, which gave us an in-depth understanding of neural network construction and training techniques. [Link to the paper](https://www.e3s-conferences.org/articles/e3sconf/pdf/2024/38/e3sconf_greenenergy2024_04005.pdf)
+   
+2. **Strength prediction of seawater sea sand concrete based on artificial neural network in Python** by Hailing Yu, which provided a thorough explanation of neural network applications and implementation in Python. [Link to the paper](https://iopscience.iop.org/article/10.1088/2053-1591/ac5957/pdf)
+
+3. **Understanding Machine Learning in Financial Markets** 📚
+To better understand the role of machine learning in the complexity of financial markets, we invested in and thoroughly read the book "Machine Learning for Asset Managers" by Marcos M. López de Prado. Published by Cambridge University Press in April 2020, this book offers a comprehensive exploration of how machine learning can be applied to financial asset management. The author’s expertise provides valuable insights into the challenges and opportunities of integrating machine learning techniques in financial decision-making.
+You can access the book through this link : [Link to the book](https://www.cambridge.org/core/books/machine-learning-for-asset-managers/6D9211305EA2E425D33A9F38D0AE3545)
+
+
+These resources have been instrumental in laying the foundation for our neural network implementation, and we are excited to see how they will help shape the success of the project.
+
+=== CELL [161] markdown ===
+## XI Contruction of the neural network
+
+=== CELL [177] markdown ===
+### Conclusion of our results
+
+**We see that the spearman is much lower than our previous model using SVR (0.315154) but the mse is much lower (1.15 vs 1.499217). This is logic since the neural network try to optimize the MSE and not the Spearman. Because we have financial data, we have a lot of outliers values and the mse can easily be very different compared to the spearman score. In our project, we aim to maximise the spearman score but the mse is also very important because in financial data a big mistake has a bigger cost than a small one (the distance between model output and reality is very important). It can be good to keep the neural network if we want to make prediction on futur electricity prices but this is not our goal. So the model using SVR and Random Forest is the best for our case.**
+
+**Futhermore, we saw that our data is too small to correctly train a neural network, our results confirmed this assumption.**
+
+**If we get more data about the problem, we could use a neural network that will be for sure more efficient and performant to our currently best model.**
+
+=== CELL [178] markdown ===
+## XII Final Conclusion
+
+=== CELL [179] markdown ===
+Through this project, we gained significant experience in feature engineering, exploring various machine learning models, and working with deep learning approaches in the final stages. This journey greatly expanded our knowledge of data science and its practical applications.
+
+One key takeaway from this experience is the paramount importance of data engineering. The success of our model was primarily attributed to effective preprocessing, including implementing a split-model approach (one for France and one for Germany) and removing extreme outliers from the training set. Compared to this, identifying the optimal model and tuning its parameters proved to be a less challenging task.
+
+Working with a limited dataset presented its own challenges, compelling us to prioritize machine learning models that mitigate overfitting, such as Support Vector Regression (SVR) and Random Forests with restricted max_depth. These simpler models consistently outperformed more complex deep learning architectures in accuracy, highlighting the importance of selecting the right tools for the given context.
+
+This project also provided an opportunity to delve into new knowledge areas, supported by our reading of research papers and books, such as Machine Learning for Asset Managers. These resources enriched our understanding and informed our approach throughout the project.
+
+However, we were disappointed by technical issues with the challenge platform, which no longer analyze submissions. This prevents us from evaluating our performance on the leaderboard, leaving some aspects of our work unresolved. Despite this setback, the learning experience and insights gained were invaluable.
+
+### Final Result
+
+Our best model use the split of the data for each country and use SVR for germany and RandomForest for France (0.31 Spearman Score). SVR is good to understand trends, base metrics in finance and random forest limits the influence of outliers in the France dataset. Thanks to the use of GridSearch, we reach (virtually) top 30/900 in the challenge. Our final goal is to discuss with the winner of the challenge in order to understand and deepen our understanding of the project. 
+
